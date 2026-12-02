@@ -1,0 +1,138 @@
+@import "tailwindcss";
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+}
+
+/* Subtle custom scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(113, 113, 122, 0.3);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(113, 113, 122, 0.55);
+}
+
+@keyframes msgFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-msg-in {
+  animation: msgFadeIn 0.22s ease-out both;
+}
+
+/* Unique Aurora Mesh Backgrounds */
+.bg-aurora-light {
+  background-color: #f4f7fb;
+  background-image:
+    radial-gradient(at 12% 18%, rgba(16, 185, 129, 0.14) 0px, transparent 52%),
+    radial-gradient(at 88% 12%, rgba(56, 189, 248, 0.14) 0px, transparent 48%),
+    radial-gradient(at 82% 85%, rgba(99, 102, 241, 0.11) 0px, transparent 50%),
+    radial-gradient(at 18% 82%, rgba(20, 184, 166, 0.1) 0px, transparent 46%);
+}
+
+.bg-aurora-midnight {
+  background-color: #0f172a;
+  background-image:
+    radial-gradient(at 15% 15%, rgba(16, 185, 129, 0.16) 0px, transparent 50%),
+    radial-gradient(at 85% 20%, rgba(56, 189, 248, 0.14) 0px, transparent 48%),
+    radial-gradient(at 75% 88%, rgba(99, 102, 241, 0.16) 0px, transparent 52%);
+}
+
+.bg-dot-grid-light {
+  background-image: radial-gradient(rgba(15, 23, 42, 0.06) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+
+.bg-dot-grid-dark {
+  background-image: radial-gradient(rgba(226, 232, 240, 0.06) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+
+.gpt-markdown p {
+  margin-bottom: 0.75rem;
+  line-height: 1.7;
+}
+.gpt-markdown p:last-child {
+  margin-bottom: 0;
+}
+.gpt-markdown ul,
+.gpt-markdown ol {
+  margin: 0.5rem 0 0.85rem 1.35rem;
+}
+.gpt-markdown ul {
+  list-style-type: disc;
+}
+.gpt-markdown ol {
+  list-style-type: decimal;
+}
+.gpt-markdown li {
+  margin-bottom: 0.3rem;
+  line-height: 1.65;
+}
+.gpt-markdown h1,
+.gpt-markdown h2,
+.gpt-markdown h3 {
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  margin-top: 1.15rem;
+  margin-bottom: 0.5rem;
+}
+.gpt-markdown h1 {
+  font-size: 1.25rem;
+}
+.gpt-markdown h2 {
+  font-size: 1.1rem;
+}
+.gpt-markdown h3 {
+  font-size: 1rem;
+}
+.gpt-markdown table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0.85rem 0;
+  font-size: 0.875rem;
+  border-radius: 0.5rem;
+  overflow: hidden;
+}
+.gpt-markdown th,
+.gpt-markdown td {
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  padding: 0.55rem 0.75rem;
+  text-align: left;
+}
+.gpt-markdown th {
+  background: rgba(16, 185, 129, 0.08);
+  font-weight: 600;
+}
+.gpt-markdown blockquote {
+  border-left: 3px solid #10b981;
+  padding-left: 0.85rem;
+  margin: 0.75rem 0;
+  opacity: 0.9;
+}
+.gpt-markdown a {
+  color: #10b981;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
