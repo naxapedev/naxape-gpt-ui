@@ -8,5 +8,6 @@ export default defineConfig({
   server: {
     port: 5178,
     host: true,
+    allowedHosts: ["app.texloud.com"],
   },
 });
