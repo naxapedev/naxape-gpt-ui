@@ -19,7 +19,6 @@ import {
   PanelLeftClose,
   Plus,
   ShieldCheck,
-  Sparkles,
   Square,
   Sun,
 } from "lucide-react";
@@ -492,8 +491,12 @@ export default function App() {
         }`}
       >
         <div className="flex flex-col items-center gap-3">
-          <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center shadow-lg shadow-emerald-500/20">
-            <Sparkles className="w-5 h-5 text-white animate-pulse" />
+          <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center shadow-lg shadow-emerald-500/20 overflow-hidden p-2">
+            <img
+              src={`${import.meta.env.BASE_URL}favicon.svg`}
+              alt="QueryClerk"
+              className="w-full h-full object-contain animate-pulse"
+            />
           </div>
           <span className="text-xs font-medium text-slate-500">
             Restoring workspace...
@@ -531,8 +534,12 @@ export default function App() {
           >
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center shadow-lg shadow-emerald-500/25">
-                  <Sparkles className="w-5 h-5" />
+                <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center shadow-lg shadow-emerald-500/25 overflow-hidden p-1.5">
+                  <img
+                    src={`${import.meta.env.BASE_URL}favicon.svg`}
+                    alt="QueryClerk"
+                    className="w-full h-full object-contain"
+                  />
                 </div>
                 <div>
                   <h1 className="text-lg font-semibold tracking-tight">
@@ -680,8 +687,12 @@ export default function App() {
         <div className="p-3.5 space-y-3">
           <div className="flex items-center justify-between px-1">
             <div className="flex items-center gap-2.5">
-              <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center shadow-sm shadow-emerald-500/20">
-                <Sparkles className="w-3.5 h-3.5" />
+              <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center shadow-sm shadow-emerald-500/20 overflow-hidden p-1">
+                <img
+                  src={`${import.meta.env.BASE_URL}favicon.svg`}
+                  alt="QueryClerk"
+                  className="w-full h-full object-contain"
+                />
               </div>
               <span className="text-sm font-semibold tracking-tight">
                 QueryClerk
@@ -869,8 +880,12 @@ export default function App() {
               </button>
             )}
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-7 h-7 rounded-xl bg-emerald-500/15 text-emerald-500 flex items-center justify-center shrink-0">
-                <Sparkles className="w-3.5 h-3.5" />
+              <div className="w-7 h-7 rounded-xl bg-emerald-500/15 text-emerald-500 flex items-center justify-center shrink-0 overflow-hidden p-1">
+                <img
+                  src={`${import.meta.env.BASE_URL}favicon.svg`}
+                  alt="QueryClerk"
+                  className="w-full h-full object-contain"
+                />
               </div>
               <div className="min-w-0">
                 <h1 className="text-sm font-semibold truncate">{botName}</h1>
@@ -902,8 +917,12 @@ export default function App() {
             <div className="relative h-full flex flex-col items-center justify-center px-4 py-10 max-w-3xl mx-auto text-center">
               <div className="pointer-events-none absolute top-1/4 left-1/2 -translate-x-1/2 w-80 h-44 rounded-full bg-emerald-500/10 blur-[90px]" />
 
-              <div className="relative w-14 h-14 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center mb-5 shadow-xl shadow-emerald-500/25">
-                <Sparkles className="w-7 h-7" />
+              <div className="relative w-14 h-14 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center mb-5 shadow-xl shadow-emerald-500/25 overflow-hidden p-2.5">
+                <img
+                  src={`${import.meta.env.BASE_URL}favicon.svg`}
+                  alt="QueryClerk"
+                  className="w-full h-full object-contain"
+                />
               </div>
 
               <h2 className="text-2xl sm:text-3xl font-semibold tracking-tight mb-2.5">
@@ -967,8 +986,12 @@ export default function App() {
                     </div>
                   ) : (
                     <div className="group flex items-start gap-3.5 max-w-full w-full">
-                      <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-emerald-500/20 to-teal-500/20 border border-emerald-500/30 text-emerald-500 flex items-center justify-center shrink-0 mt-0.5">
-                        <Sparkles className="w-4 h-4" />
+                      <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-emerald-500/20 to-teal-500/20 border border-emerald-500/30 text-emerald-500 flex items-center justify-center shrink-0 mt-0.5 overflow-hidden p-1.5">
+                        <img
+                          src={`${import.meta.env.BASE_URL}favicon.svg`}
+                          alt="QueryClerk"
+                          className="w-full h-full object-contain"
+                        />
                       </div>
                       <div className="flex-1 min-w-0 pt-0.5">
                         {msg.content ? (
