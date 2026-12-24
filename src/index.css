@@ -1,138 +1,392 @@
 @import "tailwindcss";
 
+/* `dark:` follows the app's own theme toggle (class on <html>), not the OS setting */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ------------------------------------------------------------------ */
+/* Fonts (self-hosted, SIL Open Font License). Plus Jakarta Sans is    */
+/* the QueryClerk portal's typeface; one variable file per subset.     */
+/* ------------------------------------------------------------------ */
+@font-face {
+  font-family: "Plus Jakarta Sans";
+  font-style: normal;
+  font-weight: 200 800;
+  font-display: swap;
+  src: url("./assets/fonts/plus-jakarta-sans-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Plus Jakarta Sans";
+  font-style: normal;
+  font-weight: 200 800;
+  font-display: swap;
+  src: url("./assets/fonts/plus-jakarta-sans-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("./assets/fonts/ibm-plex-mono-400-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("./assets/fonts/ibm-plex-mono-400-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("./assets/fonts/ibm-plex-mono-500-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("./assets/fonts/ibm-plex-mono-500-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+/* ------------------------------------------------------------------ */
+/* Design tokens: the QueryClerk portal system (naxape-chat-core       */
+/* src/styles.css): warm stone page, ink panels, frosted white cards,  */
+/* signal-orange accent. Same values, so both apps read as one product.*/
+/* ------------------------------------------------------------------ */
+:root {
+  --paper: #ebe9e4; /* warm stone page */
+  --panel: #16161a; /* ink sidebar island */
+  --surface: #ffffff; /* cards, composer */
+  --glass: rgb(255 255 255 / 0.74); /* frosted card fill */
+  --glass-line: rgb(255 255 255 / 0.95);
+  --surface-2: #f2f1ee; /* hover, inputs, inline code */
+  --line: #e2e0da;
+  --line-strong: #d1cec6;
+  --ink: #16161a;
+  --muted: #4a4a52;
+  --accent: #e8501a; /* signal orange */
+  --accent-hover: #d4460f;
+  --on-accent: #ffffff;
+  --accent-soft: #fce4d8; /* peach tint */
+  --accent-ink: #b03c10; /* orange text that reads on stone and white */
+  --danger: #be123c;
+  --danger-soft: #ffe4e6;
+  --code-bg: #1e1e24;
+  --code-ink: #ececf0;
+  --shadow-card: 0 1px 2px rgb(22 22 26 / 0.04), 0 14px 34px -22px rgb(22 22 26 / 0.38);
+  --grain-alpha: 0.09;
+  color-scheme: light;
+}
+
+.dark {
+  --paper: #151519;
+  --panel: #121216;
+  --surface: #24242a;
+  --glass: rgb(34 34 44 / 0.74);
+  --glass-line: rgb(255 255 255 / 0.1);
+  --surface-2: #2c2c34;
+  --line: #34343e;
+  --line-strong: #4a4a55;
+  --ink: #f5f5f5;
+  --muted: #a3a3ad;
+  --accent: #ff6b38;
+  --accent-hover: #ff8257;
+  --on-accent: #ffffff;
+  --accent-soft: #3a2219;
+  --accent-ink: #ffb496;
+  --danger: #fb7185;
+  --danger-soft: #3b1a22;
+  --code-bg: #0f0f13;
+  --code-ink: #ececf0;
+  --shadow-card: 0 16px 36px -20px rgb(0 0 0 / 0.72);
+  color-scheme: dark;
+}
+
+/* The ink sidebar island: same tokens, inverted, so the sidebar markup stays token-based */
+.nav-island {
+  --paper: var(--panel);
+  --surface: rgb(255 255 255 / 0.06);
+  --surface-2: rgb(255 255 255 / 0.1);
+  --line: rgb(255 255 255 / 0.1);
+  --line-strong: rgb(255 255 255 / 0.18);
+  --ink: #ffffff;
+  --muted: #babac1;
+  --accent-soft: #ffffff; /* current row: white pill, as in the portal rail */
+  --accent-ink: #16161a;
+  --danger: #fda4af;
+  color-scheme: dark;
+}
+.dark .nav-island {
+  --accent-soft: rgb(255 255 255 / 0.14);
+  --accent-ink: #ffffff;
+}
+
+@theme inline {
+  --color-paper: var(--paper);
+  --color-panel: var(--panel);
+  --color-surface: var(--surface);
+  --color-glass: var(--glass);
+  --color-glass-line: var(--glass-line);
+  --color-surface-2: var(--surface-2);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-on-accent: var(--on-accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-ink: var(--accent-ink);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-code-bg: var(--code-bg);
+  --color-code-ink: var(--code-ink);
+  --shadow-card: var(--shadow-card);
+
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+
+/* The portal page background: stone, fine grain, a warm orange glow in the top-right corner */
+.stone-bg {
+  background-color: var(--paper);
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .09 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"),
+    radial-gradient(55% 50% at 100% 0%, rgb(232 80 26 / 0.14), transparent 70%),
+    linear-gradient(180deg, rgb(255 255 255 / 0.5), transparent 60%);
+  background-size: 180px 180px, auto, auto;
+}
+.dark .stone-bg {
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .035 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"),
+    radial-gradient(55% 50% at 100% 0%, rgb(232 80 26 / 0.16), transparent 70%),
+    linear-gradient(160deg, #17171c 0%, #141418 55%, #111115 100%);
+}
+
+/* Frosted card, as .qg-glass in the portal */
+.glass {
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(22px) saturate(1.5);
+  backdrop-filter: blur(22px) saturate(1.5);
+  border: 1px solid var(--glass-line);
+  box-shadow: var(--shadow-card);
+}
+
 @layer base {
   html,
   body,
   #root {
     height: 100%;
     margin: 0;
-    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+  body {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+  p {
+    text-wrap: pretty;
+  }
+  ::selection {
+    background: var(--accent-soft);
+    color: var(--accent-ink);
+  }
+  textarea,
+  input {
+    caret-color: var(--accent);
   }
 }
 
-/* Subtle custom scrollbar */
+/* Quiet scrollbar in the ink colour */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 8px;
+  height: 8px;
 }
 ::-webkit-scrollbar-track {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(113, 113, 122, 0.3);
+  background: color-mix(in srgb, var(--ink) 18%, transparent);
   border-radius: 9999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(113, 113, 122, 0.55);
+  background: color-mix(in srgb, var(--ink) 32%, transparent);
+  background-clip: padding-box;
 }
 
-@keyframes msgFadeIn {
+/* A new message settles in; exponential ease-out, short */
+@keyframes msgIn {
   from {
     opacity: 0;
-    transform: translateY(6px);
+    transform: translateY(4px);
   }
   to {
     opacity: 1;
     transform: translateY(0);
   }
 }
-
 .animate-msg-in {
-  animation: msgFadeIn 0.22s ease-out both;
+  animation: msgIn 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
-/* Unique Aurora Mesh Backgrounds */
-.bg-aurora-light {
-  background-color: #f4f7fb;
-  background-image:
-    radial-gradient(at 12% 18%, rgba(16, 185, 129, 0.14) 0px, transparent 52%),
-    radial-gradient(at 88% 12%, rgba(56, 189, 248, 0.14) 0px, transparent 48%),
-    radial-gradient(at 82% 85%, rgba(99, 102, 241, 0.11) 0px, transparent 50%),
-    radial-gradient(at 18% 82%, rgba(20, 184, 166, 0.1) 0px, transparent 46%);
+/* Blinking caret at the end of an answer while it is being written */
+@keyframes caretBlink {
+  0%,
+  45% {
+    opacity: 1;
+  }
+  55%,
+  100% {
+    opacity: 0;
+  }
+}
+.writing-caret {
+  display: inline-block;
+  width: 0.5ch;
+  height: 1.1em;
+  margin-left: 2px;
+  vertical-align: text-bottom;
+  background: var(--accent);
+  animation: caretBlink 1s steps(1) infinite;
 }
 
-.bg-aurora-midnight {
-  background-color: #0f172a;
-  background-image:
-    radial-gradient(at 15% 15%, rgba(16, 185, 129, 0.16) 0px, transparent 50%),
-    radial-gradient(at 85% 20%, rgba(56, 189, 248, 0.14) 0px, transparent 48%),
-    radial-gradient(at 75% 88%, rgba(99, 102, 241, 0.16) 0px, transparent 52%);
+/* Respect the OS "reduce motion" setting */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
-.bg-dot-grid-light {
-  background-image: radial-gradient(rgba(15, 23, 42, 0.06) 1px, transparent 1px);
-  background-size: 22px 22px;
+/* ------------------------------------------------------------------ */
+/* Answers: long-form reading in the portal sans                       */
+/* ------------------------------------------------------------------ */
+.answer {
+  font-size: 1rem;
+  line-height: 1.75;
+  color: var(--ink);
+  /* Long links, paths and IDs wrap instead of widening the page */
+  overflow-wrap: break-word;
+  min-width: 0;
 }
-
-.bg-dot-grid-dark {
-  background-image: radial-gradient(rgba(226, 232, 240, 0.06) 1px, transparent 1px);
-  background-size: 22px 22px;
+.answer p {
+  margin: 0 0 0.85em;
 }
-
-.gpt-markdown p {
-  margin-bottom: 0.75rem;
-  line-height: 1.7;
-}
-.gpt-markdown p:last-child {
+.answer p:last-child,
+.answer ul:last-child,
+.answer ol:last-child {
   margin-bottom: 0;
 }
-.gpt-markdown ul,
-.gpt-markdown ol {
-  margin: 0.5rem 0 0.85rem 1.35rem;
+.answer ul,
+.answer ol {
+  margin: 0.35em 0 0.95em 1.3em;
 }
-.gpt-markdown ul {
+.answer ul {
   list-style-type: disc;
 }
-.gpt-markdown ol {
+.answer ol {
   list-style-type: decimal;
 }
-.gpt-markdown li {
-  margin-bottom: 0.3rem;
-  line-height: 1.65;
+.answer li {
+  margin-bottom: 0.3em;
+  padding-left: 0.2em;
 }
-.gpt-markdown h1,
-.gpt-markdown h2,
-.gpt-markdown h3 {
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  margin-top: 1.15rem;
-  margin-bottom: 0.5rem;
+.answer li::marker {
+  color: var(--muted);
 }
-.gpt-markdown h1 {
+.answer strong {
+  font-weight: 700;
+}
+.answer h1,
+.answer h2,
+.answer h3,
+.answer h4 {
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  line-height: 1.3;
+  margin: 1.4em 0 0.5em;
+}
+.answer > :first-child {
+  margin-top: 0;
+}
+.answer h1 {
   font-size: 1.25rem;
 }
-.gpt-markdown h2 {
-  font-size: 1.1rem;
+.answer h2 {
+  font-size: 1.125rem;
 }
-.gpt-markdown h3 {
+.answer h3,
+.answer h4 {
   font-size: 1rem;
 }
-.gpt-markdown table {
+.answer-table-wrap {
+  margin: 1em 0 1.1em;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.answer table {
   width: 100%;
+  min-width: 20rem;
   border-collapse: collapse;
-  margin: 0.85rem 0;
   font-size: 0.875rem;
-  border-radius: 0.5rem;
-  overflow: hidden;
+  font-variant-numeric: tabular-nums;
 }
-.gpt-markdown th,
-.gpt-markdown td {
-  border: 1px solid rgba(148, 163, 184, 0.28);
-  padding: 0.55rem 0.75rem;
+.answer th,
+.answer td {
+  border-bottom: 1px solid var(--line);
+  padding: 0.55rem 0.75rem 0.55rem 0;
   text-align: left;
+  vertical-align: top;
 }
-.gpt-markdown th {
-  background: rgba(16, 185, 129, 0.08);
+.answer th {
   font-weight: 600;
+  color: var(--muted);
+  border-bottom-color: var(--line-strong);
 }
-.gpt-markdown blockquote {
-  border-left: 3px solid #10b981;
-  padding-left: 0.85rem;
-  margin: 0.75rem 0;
-  opacity: 0.9;
+.answer blockquote {
+  margin: 0.9em 0;
+  padding-left: 1em;
+  border-left: 2px solid var(--line-strong);
+  color: var(--muted);
 }
-.gpt-markdown a {
-  color: #10b981;
+.answer a {
+  color: var(--accent-ink);
   text-decoration: underline;
-  text-underline-offset: 2px;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+.answer a:hover {
+  color: var(--accent);
+}
+.answer hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 1.5em 0;
+}
+
+/* Assistant picker list: drops in from the button, short and quiet */
+@keyframes pickerIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+}
+.picker-pop {
+  transform-origin: top center;
+  animation: pickerIn 0.16s cubic-bezier(0.22, 1, 0.36, 1) both;
 }

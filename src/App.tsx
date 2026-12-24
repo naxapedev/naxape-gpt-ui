@@ -1,28 +1,26 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  ArrowDown,
   ArrowUp,
-  BookOpen,
-  Bot,
+  ArrowRight,
   Check,
-  ChevronDown,
   Copy,
-  Database,
   Eye,
   EyeOff,
-  FileText,
-  Layers,
   Loader2,
   LogOut,
   Menu,
-  MessageSquare,
   Moon,
   PanelLeftClose,
   Plus,
-  ShieldCheck,
+  RotateCcw,
+  SquarePen,
   Square,
   Sun,
+  X,
 } from "lucide-react";
 import MarkdownRenderer from "./components/MarkdownRenderer";
+import AssistantPicker from "./components/AssistantPicker";
 import {
   type AuthUser,
   type ChatbotSummary,
@@ -40,6 +38,8 @@ interface ChatMessage {
   role: "user" | "assistant";
   content: string;
   isError?: boolean;
+  /** Raw error text from the server, shown small under the plain message */
+  errorDetail?: string;
 }
 
 interface ChatSession {
@@ -51,30 +51,17 @@ interface ChatSession {
   fullThreadId: string | null;
   messages: ChatMessage[];
   loadedFromDb: boolean;
+  /** True when loading this thread's messages failed */
+  loadError?: boolean;
   totalMessages?: number;
 }
 
-const STARTER_CARDS = [
-  {
-    icon: FileText,
-    label: "Key Topics",
-    prompt: "Summarize the key topics covered in the knowledge base",
-  },
-  {
-    icon: ShieldCheck,
-    label: "Policies & Rules",
-    prompt: "What policies, guidelines, or procedures are documented?",
-  },
-  {
-    icon: Layers,
-    label: "Products & Features",
-    prompt: "List the main products, services, or features available",
-  },
-  {
-    icon: BookOpen,
-    label: "Document Overview",
-    prompt: "Give me a quick overview of the uploaded documents",
-  },
+/** Starting questions shown in an empty conversation (same prompts as before, now a plain list) */
+const STARTER_PROMPTS = [
+  "Summarize the key topics covered in the knowledge base",
+  "What policies, guidelines, or procedures are documented?",
+  "List the main products, services, or features available",
+  "Give me a quick overview of the uploaded documents",
 ];
 
 function uid(): string {
@@ -102,6 +89,60 @@ function makeFreshSession(): ChatSession {
   };
 }
 
+function isNetworkError(text: string): boolean {
+  const t = text.toLowerCase();
+  return (
+    t.includes("failed to fetch") ||
+    t.includes("network") ||
+    t.includes("cannot reach")
+  );
+}
+
+/** Turn a raw login error into plain language; keep unknown server text as is. */
+function friendlyLoginError(raw: string): string {
+  const t = raw.toLowerCase();
+  if (isNetworkError(raw)) {
+    return "Can't reach the server. Check your connection and try again.";
+  }
+  if (/(401|invalid|incorrect|credential|password)/.test(t)) {
+    return "That email and password don't match. Check both and try again.";
+  }
+  return raw || "Sign-in failed. Try again in a moment.";
+}
+
+/** Plain-language message for a failed answer. The raw text is kept as errorDetail. */
+function friendlyChatError(raw: string): string {
+  const t = raw.toLowerCase();
+  if (isNetworkError(raw)) {
+    return "Couldn't reach the assistant. Check your connection, then retry.";
+  }
+  if (/(401|403|unauthori|session expired)/.test(t)) {
+    return "Your session may have expired. Sign in again, then retry.";
+  }
+  return "The assistant couldn't answer this time. Retry, or rephrase the question.";
+}
+
+/** The portal's theme key (naxape-chat-core ThemeContext): one choice for both apps on the same site */
+const THEME_KEY = "sincript_theme";
+
+// Sidebar is a pinned column from 1024px (laptop, iPad landscape); a drawer below that (phones, iPad portrait)
+const DESKTOP_QUERY = "(min-width: 1024px)";
+
+function useMediaQuery(query: string): boolean {
+  const [matches, setMatches] = useState(() => window.matchMedia(query).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(query);
+    const onChange = (e: MediaQueryListEvent) => setMatches(e.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, [query]);
+  return matches;
+}
+
+function useIsDesktop(): boolean {
+  return useMediaQuery(DESKTOP_QUERY);
+}
+
 export default function App() {
   const urlChatbotId = useMemo(
     () => new URLSearchParams(window.location.search).get("chatbotId") || "",
@@ -122,11 +163,50 @@ export default function App() {
   const [botsLoading, setBotsLoading] = useState(false);
   const [selectedBotId, setSelectedBotId] = useState<string>(urlChatbotId);
 
-  // Theme & UI state (default to unique Aurora Pearl light canvas)
+  // Theme: the user's saved choice (shared with the portal via "sincript_theme"), otherwise the OS setting
   const [darkMode, setDarkMode] = useState<boolean>(() => {
-    return localStorage.getItem("gpt_ui_theme_v2") === "dark";
+    const saved = localStorage.getItem(THEME_KEY) || localStorage.getItem("gpt_ui_theme_v2");
+    if (saved) return saved === "dark";
+    return window.matchMedia("(prefers-color-scheme: dark)").matches;
   });
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const isDesktop = useIsDesktop();
+  /** From 640px an empty chat shows the composer in the middle of the page, as ChatGPT/Gemini/Claude do */
+  const isWide = useMediaQuery("(min-width: 640px)");
+  // Closed by default on phones so the chat gets the full width
+  const [sidebarOpen, setSidebarOpen] = useState<boolean>(
+    () => window.matchMedia(DESKTOP_QUERY).matches
+  );
+  /** The sidebar state the user last chose on desktop, restored when the window widens again */
+  const desktopSidebarPref = useRef(true);
+  /** Off for a moment while the layout switches, so the sidebar doesn't animate across */
+  const [sidebarAnimate, setSidebarAnimate] = useState(true);
+  const firstLayoutRef = useRef(true);
+
+  // Crossing the phone/desktop breakpoint: phones always start with the drawer closed;
+  // desktop gets back whatever the user last chose there.
+  useEffect(() => {
+    if (firstLayoutRef.current) {
+      firstLayoutRef.current = false;
+      return;
+    }
+    setSidebarAnimate(false);
+    setSidebarOpen(isDesktop ? desktopSidebarPref.current : false);
+    const t = window.setTimeout(() => setSidebarAnimate(true), 60);
+    return () => window.clearTimeout(t);
+  }, [isDesktop]);
+
+  /** Open/close the sidebar from a user action, remembering the choice on desktop */
+  const setSidebar = (open: boolean) => {
+    setSidebarOpen(open);
+    if (isDesktop) desktopSidebarPref.current = open;
+  };
+  const [botsError, setBotsError] = useState(false);
+  const [botsReload, setBotsReload] = useState(0);
+  const [threadsError, setThreadsError] = useState(false);
+  const [threadsReload, setThreadsReload] = useState(0);
+  /** Text read out by screen readers (aria-live region) */
+  const [announcement, setAnnouncement] = useState("");
+  const [showJumpToLatest, setShowJumpToLatest] = useState(false);
 
   // DB-backed sessions state (no localStorage)
   const [sessions, setSessions] = useState<ChatSession[]>([makeFreshSession()]);
@@ -139,11 +219,15 @@ export default function App() {
   const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
-  const scrollEndRef = useRef<HTMLDivElement | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  /** Whether the message list is scrolled to (near) the bottom; streaming follows only then */
+  const atBottomRef = useRef(true);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
-    localStorage.setItem("gpt_ui_theme_v2", darkMode ? "dark" : "light");
+    localStorage.setItem(THEME_KEY, darkMode ? "dark" : "light");
+    // Drives Tailwind's `dark:` variant (see @custom-variant in index.css)
+    document.documentElement.classList.toggle("dark", darkMode);
   }, [darkMode]);
 
   // Check active session on mount
@@ -172,6 +256,7 @@ export default function App() {
     }
     let cancelled = false;
     setBotsLoading(true);
+    setBotsError(false);
     (async () => {
       try {
         const allBots = await fetchChatbots();
@@ -188,7 +273,10 @@ export default function App() {
           setSelectedBotId("");
         }
       } catch {
-        if (!cancelled) setChatbots([]);
+        if (!cancelled) {
+          setChatbots([]);
+          setBotsError(true);
+        }
       } finally {
         if (!cancelled) setBotsLoading(false);
       }
@@ -196,13 +284,14 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [user, urlChatbotId]);
+  }, [user, urlChatbotId, botsReload]);
 
   // Load DB threads whenever selectedBotId changes
   useEffect(() => {
     if (!user || !selectedBotId) return;
     let cancelled = false;
     setThreadsLoading(true);
+    setThreadsError(false);
 
     (async () => {
       try {
@@ -230,6 +319,7 @@ export default function App() {
           const fresh = makeFreshSession();
           setSessions([fresh]);
           setActiveSessionId(fresh.id);
+          setThreadsError(true);
         }
       } finally {
         if (!cancelled) setThreadsLoading(false);
@@ -239,7 +329,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [user, selectedBotId]);
+  }, [user, selectedBotId, threadsReload]);
 
   const activeSession = useMemo(
     () => sessions.find((s) => s.id === activeSessionId) ?? sessions[0] ?? null,
@@ -298,7 +388,9 @@ export default function App() {
       } catch {
         if (!cancelled) {
           setSessions((prev) =>
-            prev.map((s) => (s.id === targetId ? { ...s, loadedFromDb: true } : s))
+            prev.map((s) =>
+              s.id === targetId ? { ...s, loadedFromDb: true, loadError: true } : s
+            )
           );
         }
       } finally {
@@ -311,9 +403,45 @@ export default function App() {
     };
   }, [user, activeSession]);
 
+  // Follow the answer while it streams, but only if the reader is already at the bottom
+  const lastMessage = activeSession?.messages[activeSession.messages.length - 1];
+  const lastContentLength = lastMessage?.content.length ?? 0;
   useEffect(() => {
-    scrollEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [activeSession?.messages.length, streaming]);
+    if (!atBottomRef.current) return;
+    const el = scrollRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [activeSession?.id, activeSession?.messages.length, lastContentLength]);
+
+  const handleMessagesScroll = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+    atBottomRef.current = nearBottom;
+    setShowJumpToLatest(!nearBottom);
+  };
+
+  const jumpToLatest = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+    atBottomRef.current = true;
+    setShowJumpToLatest(false);
+  };
+
+  const selectSession = (id: string) => {
+    setActiveSessionId(id);
+    atBottomRef.current = true;
+    setShowJumpToLatest(false);
+    if (!isDesktop) setSidebarOpen(false);
+  };
+
+  const retryLoadMessages = (sessionId: string) => {
+    setSessions((prev) =>
+      prev.map((s) =>
+        s.id === sessionId ? { ...s, loadedFromDb: false, loadError: false } : s
+      )
+    );
+  };
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -325,7 +453,7 @@ export default function App() {
       setUser(loggedInUser);
       setLoginPassword("");
     } catch (err: unknown) {
-      setLoginError(err instanceof Error ? err.message : "Login failed.");
+      setLoginError(friendlyLoginError(err instanceof Error ? err.message : ""));
     } finally {
       setLoggingIn(false);
     }
@@ -345,10 +473,19 @@ export default function App() {
   };
 
   const createNewChat = () => {
-    if (streaming) return;
-    const fresh = makeFreshSession();
-    setSessions((prev) => [fresh, ...prev]);
-    setActiveSessionId(fresh.id);
+    if (!selectedBotId) return;
+    // Reuse an empty, unsaved chat instead of piling up "New chat" rows
+    const existingEmpty = sessions.find(
+      (s) => s.messages.length === 0 && !s.fullThreadId
+    );
+    if (existingEmpty) {
+      selectSession(existingEmpty.id);
+    } else {
+      const fresh = makeFreshSession();
+      setSessions((prev) => [fresh, ...prev]);
+      selectSession(fresh.id);
+    }
+    requestAnimationFrame(() => textareaRef.current?.focus());
   };
 
   const handleStop = () => {
@@ -393,8 +530,12 @@ export default function App() {
     );
 
     setStreaming(true);
+    atBottomRef.current = true;
+    setShowJumpToLatest(false);
+    setAnnouncement(`${selectedBot?.name || "The assistant"} is answering.`);
     const controller = new AbortController();
     abortRef.current = controller;
+    let failed = false;
 
     try {
       await streamGptChat(
@@ -436,6 +577,9 @@ export default function App() {
             );
           },
           onError: (errMsg) => {
+            failed = true;
+            const friendly = friendlyChatError(errMsg);
+            setAnnouncement(friendly);
             setSessions((prev) =>
               prev.map((s) =>
                 s.id === currentSessionId
@@ -443,7 +587,7 @@ export default function App() {
                       ...s,
                       messages: s.messages.map((m) =>
                         m.id === assistantMsgId
-                          ? { ...m, content: errMsg, isError: true }
+                          ? { ...m, content: friendly, errorDetail: errMsg, isError: true }
                           : m
                       ),
                     }
@@ -456,10 +600,13 @@ export default function App() {
       );
     } catch (err: unknown) {
       if ((err as { name?: string })?.name === "AbortError") {
+        setAnnouncement("Stopped.");
         return;
       }
-      const errText =
-        err instanceof Error ? err.message : "Failed to reach assistant.";
+      failed = true;
+      const rawText = err instanceof Error ? err.message : "";
+      const friendly = friendlyChatError(rawText);
+      setAnnouncement(friendly);
       setSessions((prev) =>
         prev.map((s) =>
           s.id === currentSessionId
@@ -467,7 +614,7 @@ export default function App() {
                 ...s,
                 messages: s.messages.map((m) =>
                   m.id === assistantMsgId
-                    ? { ...m, content: errText, isError: true }
+                    ? { ...m, content: friendly, errorDetail: rawText, isError: true }
                     : m
                 ),
               }
@@ -477,160 +624,190 @@ export default function App() {
     } finally {
       abortRef.current = null;
       setStreaming(false);
+      if (!failed && !controller.signal.aborted) setAnnouncement("Answer ready.");
     }
   };
 
-  // Loading session check
+  /** Remove a failed answer and its question, then ask the same question again. */
+  const handleRetry = (assistantMsgId: string) => {
+    if (streaming || !activeSession) return;
+    const msgs = activeSession.messages;
+    const idx = msgs.findIndex((m) => m.id === assistantMsgId);
+    const question = idx > 0 ? msgs[idx - 1] : null;
+    if (!question || question.role !== "user") return;
+    const sessionId = activeSession.id;
+    setSessions((prev) =>
+      prev.map((s) =>
+        s.id === sessionId
+          ? {
+              ...s,
+              messages: s.messages.filter(
+                (m) => m.id !== assistantMsgId && m.id !== question.id
+              ),
+            }
+          : s
+      )
+    );
+    handleSend(question.content);
+  };
+
+  // Keyboard shortcuts: Esc stops / closes drawer, Ctrl+Shift+O new chat,
+  // Ctrl+B toggles sidebar, "/" focuses the composer.
+  useEffect(() => {
+    if (!user) return;
+    const onKey = (e: KeyboardEvent) => {
+      const mod = e.ctrlKey || e.metaKey;
+      if (e.key === "Escape") {
+        if (streaming) {
+          e.preventDefault();
+          handleStop();
+        } else if (!isDesktop && sidebarOpen) {
+          setSidebarOpen(false);
+        }
+        return;
+      }
+      if (mod && e.shiftKey && e.key.toLowerCase() === "o") {
+        e.preventDefault();
+        createNewChat();
+        return;
+      }
+      if (mod && !e.shiftKey && e.key.toLowerCase() === "b") {
+        e.preventDefault();
+        setSidebar(!sidebarOpen);
+        return;
+      }
+      if (e.key === "/" && !mod) {
+        const t = e.target as HTMLElement;
+        if (
+          t.tagName === "INPUT" ||
+          t.tagName === "TEXTAREA" ||
+          t.tagName === "SELECT" ||
+          t.isContentEditable
+        ) {
+          return;
+        }
+        e.preventDefault();
+        textareaRef.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
+  // Empty chat on a wide screen: greeting and composer sit together in the middle of the page
+  const composerCentered =
+    isWide &&
+    !messagesLoading &&
+    !activeSession?.loadError &&
+    (!activeSession || activeSession.messages.length === 0) &&
+    !(!botsLoading && !botsError && chatbots.length === 0);
+  // The composer moves to the bottom with the first message: keep the cursor in it
+  const wasCenteredRef = useRef(composerCentered);
+  useEffect(() => {
+    if (wasCenteredRef.current && !composerCentered) textareaRef.current?.focus();
+    wasCenteredRef.current = composerCentered;
+  }, [composerCentered]);
+
+  const focusRing =
+    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-paper";
+  const logoSrc = `${import.meta.env.BASE_URL}favicon.svg`;
+  /** Round frosted button, as the portal's header buttons */
+  const roundButton = `grid place-items-center size-10 pointer-coarse:size-11 shrink-0 rounded-full glass text-ink transition-colors hover:text-accent-ink disabled:opacity-40 ${focusRing}`;
+  const themeButton = (
+    <button
+      type="button"
+      onClick={() => setDarkMode((d) => !d)}
+      className={roundButton}
+      aria-label={darkMode ? "Switch to light theme" : "Switch to dark theme"}
+      title={darkMode ? "Light theme" : "Dark theme"}
+    >
+      {darkMode ? <Sun className="size-4" /> : <Moon className="size-4" />}
+    </button>
+  );
+
+  // Loading session check: a quiet placeholder, no copy
   if (authLoading) {
     return (
-      <div
-        className={`min-h-screen flex items-center justify-center ${
-          darkMode
-            ? "bg-aurora-midnight text-slate-100"
-            : "bg-aurora-light text-slate-900"
-        }`}
-      >
-        <div className="flex flex-col items-center gap-3">
-          <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center shadow-lg shadow-emerald-500/20 overflow-hidden p-2">
-            <img
-              src={`${import.meta.env.BASE_URL}favicon.svg`}
-              alt="QueryClerk"
-              className="w-full h-full object-contain animate-pulse"
-            />
-          </div>
-          <span className="text-xs font-medium text-slate-500">
-            Restoring workspace...
-          </span>
+      <div className="stone-bg min-h-dvh text-ink flex items-center justify-center">
+        <div role="status" className="flex items-center gap-2.5 text-sm text-muted">
+          <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+          <span className="sr-only">Loading</span>
         </div>
       </div>
     );
   }
 
-  // Premium Login screen
+  // Sign-in: one frosted card on stone, as the portal's sign-in page
   if (!user) {
     return (
-      <div
-        className={`relative min-h-screen flex items-center justify-center p-4 overflow-hidden ${
-          darkMode
-            ? "bg-aurora-midnight text-slate-100"
-            : "bg-aurora-light text-slate-900"
-        }`}
-      >
-        {/* Subtle dot-grid texture */}
-        <div
-          className={`pointer-events-none absolute inset-0 ${
-            darkMode ? "bg-dot-grid-dark" : "bg-dot-grid-light"
-          }`}
-        />
-
-        <div className="relative w-full max-w-[420px]">
+      <div className="stone-bg min-h-dvh text-ink flex flex-col">
+        <div className="flex justify-end p-4">{themeButton}</div>
+        <main className="flex-1 flex items-center justify-center px-4 pb-16">
           <form
             onSubmit={handleLoginSubmit}
-            className={`rounded-3xl border p-7 shadow-2xl backdrop-blur-xl space-y-5 ${
-              darkMode
-                ? "bg-slate-900/80 border-slate-700/70 shadow-black/40"
-                : "bg-white/85 border-white/90 shadow-slate-300/60"
-            }`}
+            className="glass w-full max-w-[28rem] rounded-[24px] px-6 py-8 sm:px-9 sm:py-10"
+            noValidate={false}
           >
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center shadow-lg shadow-emerald-500/25 overflow-hidden p-1.5">
-                  <img
-                    src={`${import.meta.env.BASE_URL}favicon.svg`}
-                    alt="QueryClerk"
-                    className="w-full h-full object-contain"
-                  />
-                </div>
-                <div>
-                  <h1 className="text-lg font-semibold tracking-tight">
-                    QueryClerk
-                  </h1>
-                  <p className="text-xs text-zinc-400">
-                    Internal Knowledge Workspace
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setDarkMode((d) => !d)}
-                className={`p-2 rounded-xl border transition-colors ${
-                  darkMode
-                    ? "border-zinc-800 hover:bg-zinc-800 text-zinc-400"
-                    : "border-slate-200 hover:bg-slate-100 text-slate-600"
-                }`}
-                title="Toggle theme"
-              >
-                {darkMode ? (
-                  <Sun className="w-4 h-4" />
-                ) : (
-                  <Moon className="w-4 h-4" />
-                )}
-              </button>
+            <div className="flex items-center justify-center gap-2.5">
+              <img src={logoSrc} alt="" className="size-11 rounded-[12px]" />
+              <span className="text-[22px] font-bold tracking-[-0.03em]">QueryClerk</span>
             </div>
 
-            <div className="space-y-1">
-              <h2 className="text-sm font-medium">Sign in to continue</h2>
-              <p className="text-xs text-zinc-400 leading-relaxed">
-                Access your Internal Knowledge GPT assistants and synced
-                conversation history.
-              </p>
-            </div>
+            <h1 className="mt-6 text-center text-[26px] sm:text-[30px] font-bold leading-tight tracking-[-0.035em]">
+              Sign in to your account
+            </h1>
+            <p className="mt-2 text-center text-sm text-muted text-balance">
+              Internal Knowledge GPT. Use your work email and password.
+            </p>
 
             {loginError && (
-              <div className="rounded-2xl border border-red-500/30 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-400">
+              <div
+                role="alert"
+                className="mt-6 rounded-xl border border-danger/25 bg-danger-soft px-3.5 py-2.5 text-sm font-medium text-danger"
+              >
                 {loginError}
               </div>
             )}
 
-            <div className="space-y-3.5">
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium text-zinc-400">
+            <div className="mt-7 space-y-4">
+              <div>
+                <label htmlFor="login-email" className="block text-[13px] font-medium mb-1.5">
                   Email address
                 </label>
                 <input
+                  id="login-email"
                   type="email"
                   required
                   autoComplete="email"
                   value={loginEmail}
                   onChange={(e) => setLoginEmail(e.target.value)}
                   placeholder="you@company.com"
-                  className={`w-full rounded-xl border px-3.5 py-2.5 text-sm outline-none transition-all focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500 ${
-                    darkMode
-                      ? "bg-[#1d2129] border-zinc-700/80 text-zinc-100 placeholder:text-zinc-500"
-                      : "bg-slate-50 border-slate-300 text-slate-900 placeholder:text-slate-400"
-                  }`}
+                  className="w-full h-11 rounded-xl border border-transparent bg-surface-2 px-3.5 text-[15px] text-ink placeholder:text-muted outline-none transition-[border-color,box-shadow] focus:border-accent focus:ring-2 focus:ring-accent/25"
                 />
               </div>
 
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium text-zinc-400">
+              <div>
+                <label htmlFor="login-password" className="block text-[13px] font-medium mb-1.5">
                   Password
                 </label>
                 <div className="relative">
                   <input
+                    id="login-password"
                     type={showPassword ? "text" : "password"}
                     required
                     autoComplete="current-password"
                     value={loginPassword}
                     onChange={(e) => setLoginPassword(e.target.value)}
-                    placeholder="Enter your password"
-                    className={`w-full rounded-xl border px-3.5 py-2.5 pr-10 text-sm outline-none transition-all focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500 ${
-                      darkMode
-                        ? "bg-[#1d2129] border-zinc-700/80 text-zinc-100 placeholder:text-zinc-500"
-                        : "bg-slate-50 border-slate-300 text-slate-900 placeholder:text-slate-400"
-                    }`}
+                    className="w-full h-11 rounded-xl border border-transparent bg-surface-2 pl-3.5 pr-12 text-[15px] text-ink outline-none transition-[border-color,box-shadow] focus:border-accent focus:ring-2 focus:ring-accent/25"
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword((v) => !v)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-200"
-                    tabIndex={-1}
+                    aria-label={showPassword ? "Hide password" : "Show password"}
+                    aria-pressed={showPassword}
+                    className={`absolute right-1 top-1/2 -translate-y-1/2 grid place-items-center size-9 rounded-full text-muted hover:text-ink ${focusRing}`}
                   >
-                    {showPassword ? (
-                      <EyeOff className="w-4 h-4" />
-                    ) : (
-                      <Eye className="w-4 h-4" />
-                    )}
+                    {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
                   </button>
                 </div>
               </div>
@@ -639,218 +816,263 @@ export default function App() {
             <button
               type="submit"
               disabled={loggingIn}
-              className="w-full rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 disabled:opacity-50 text-white py-2.5 text-sm font-semibold shadow-lg shadow-emerald-600/25 transition-all flex items-center justify-center gap-2"
+              className={`mt-7 w-full h-11 rounded-full bg-accent text-on-accent text-[15px] font-bold transition-colors hover:bg-accent-hover disabled:opacity-60 flex items-center justify-center gap-2 ${focusRing}`}
             >
               {loggingIn ? (
                 <>
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  Signing in...
+                  <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                  Signing in…
                 </>
               ) : (
-                "Sign In"
+                "Sign in"
               )}
             </button>
           </form>
-        </div>
+        </main>
       </div>
     );
   }
 
   const botName = selectedBot?.name || "Internal Knowledge GPT";
+  const botInitial = botName.charAt(0).toUpperCase();
   const userLabel = user.username || user.email || "User";
   const userInitial = userLabel.charAt(0).toUpperCase();
+  const noBots = !botsLoading && !botsError && chatbots.length === 0;
+  // The history list leaves out the empty, unsaved chat: "New conversation" already stands for it
+  const savedSessions = sessions.filter((s) => s.messages.length > 0 || s.fullThreadId);
+  const onEmptyNewChat =
+    !!activeSession && activeSession.messages.length === 0 && !activeSession.fullThreadId;
+  /** Round icon button inside the ink sidebar (tokens are inverted there by .nav-island) */
+  const iconButton = `grid place-items-center size-9 pointer-coarse:size-11 shrink-0 rounded-full text-muted transition-colors hover:bg-surface-2 hover:text-ink ${focusRing}`;
+  const sectionLabel = "px-2 text-[11px] font-bold uppercase tracking-[0.08em] text-muted";
+
+  /** The message box; shown in the middle of an empty chat (wide screens) or at the bottom */
+  const composer = (
+    <>
+    <div className="glass flex items-end gap-2 rounded-[28px] pl-5 pr-2.5 py-2.5 transition-shadow focus-within:ring-2 focus-within:ring-accent/30">
+      <textarea
+        ref={textareaRef}
+        rows={1}
+        aria-label={`Message ${botName}`}
+        value={input}
+        onChange={(e) => {
+          setInput(e.target.value);
+          e.target.style.height = "auto";
+          e.target.style.height = `${Math.min(e.target.scrollHeight, 180)}px`;
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && !e.shiftKey) {
+            e.preventDefault();
+            handleSend();
+          }
+        }}
+        placeholder={selectedBotId ? `Ask ${botName}…` : "Select an assistant first"}
+        disabled={!selectedBotId}
+        className="flex-1 bg-transparent resize-none outline-none text-[15px] pointer-coarse:text-base leading-6 py-2 max-h-[180px] text-ink placeholder:text-muted disabled:cursor-not-allowed"
+      />
+      {streaming ? (
+        <button
+          onClick={handleStop}
+          className={`grid place-items-center size-10 pointer-coarse:size-11 shrink-0 rounded-full bg-ink text-paper transition-opacity hover:opacity-85 ${focusRing}`}
+          aria-label="Stop generating"
+          title="Stop (Esc)"
+        >
+          <Square className="size-3.5 fill-current" />
+        </button>
+      ) : (
+        <button
+          onClick={() => handleSend()}
+          disabled={!input.trim() || !selectedBotId}
+          className={`grid place-items-center size-10 pointer-coarse:size-11 shrink-0 rounded-full bg-accent text-on-accent transition-colors hover:bg-accent-hover disabled:bg-surface-2 disabled:text-muted ${focusRing}`}
+          aria-label="Send message"
+          title="Send (Enter)"
+        >
+          <ArrowUp className="size-[18px]" />
+        </button>
+      )}
+    </div>
+    <p className="hidden md:pointer-fine:block mt-2 text-center text-xs text-muted">
+      <kbd className="font-mono">Enter</kbd> to send · <kbd className="font-mono">Shift+Enter</kbd> for
+      a new line · <kbd className="font-mono">Esc</kbd> to stop
+    </p>
+    </>
+  );
 
   return (
-    <div
-      className={`relative h-screen flex overflow-hidden ${
-        darkMode
-          ? "bg-aurora-midnight text-slate-100"
-          : "bg-aurora-light text-slate-900"
-      }`}
-    >
-      <div
-        className={`pointer-events-none absolute inset-0 ${
-          darkMode ? "bg-dot-grid-dark" : "bg-dot-grid-light"
-        }`}
-      />
-      {/* Sidebar */}
+    <div className="stone-bg relative h-dvh flex overflow-clip text-ink">
+      {/* Screen-reader announcements for streaming answers and errors */}
+      <div className="sr-only" aria-live="polite" aria-atomic="true">
+        {announcement}
+      </div>
+
+      {/* Phone/tablet: backdrop behind the sidebar drawer */}
+      {!isDesktop && sidebarOpen && (
+        <div
+          className="fixed inset-0 z-30 bg-black/35"
+          onClick={() => setSidebarOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+
+      {/* Sidebar: a floating ink island, as the portal's rail. Inline column on desktop, drawer below 1024px */}
       <aside
-        className={`relative z-10 ${
-          sidebarOpen ? "w-[276px]" : "w-0"
-        } shrink-0 transition-all duration-200 overflow-hidden border-r backdrop-blur-xl flex flex-col ${
-          darkMode
-            ? "bg-slate-900/75 border-slate-800/80"
-            : "bg-white/75 border-slate-200/80"
+        aria-label="Conversations"
+        className={`${
+          isDesktop
+            ? `relative z-10 ${sidebarOpen ? "w-[288px]" : "w-0"}`
+            : `fixed inset-y-0 left-0 z-40 w-[88vw] max-w-[312px] ${
+                sidebarOpen ? "translate-x-0" : "-translate-x-full invisible"
+              }`
+        } shrink-0 overflow-hidden ${
+          sidebarAnimate
+            ? `${isDesktop ? "transition-[width]" : "transition-transform"} duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]`
+            : ""
         }`}
       >
-        {/* Brand & New Chat */}
-        <div className="p-3.5 space-y-3">
-          <div className="flex items-center justify-between px-1">
-            <div className="flex items-center gap-2.5">
-              <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center shadow-sm shadow-emerald-500/20 overflow-hidden p-1">
-                <img
-                  src={`${import.meta.env.BASE_URL}favicon.svg`}
-                  alt="QueryClerk"
-                  className="w-full h-full object-contain"
-                />
+        <div className={`${isDesktop ? "w-[288px] py-4 pl-4" : "w-full p-2"} h-full`}>
+          <div className="nav-island h-full flex flex-col rounded-[28px] bg-panel text-ink shadow-[0_20px_32px_-8px_rgba(10,10,30,0.35)]">
+            {/* Brand */}
+            <div className="flex items-center gap-2.5 px-4 pt-4 pb-3 shrink-0">
+              <img src={logoSrc} alt="" className="size-10 rounded-[12px] shrink-0" />
+              <div className="min-w-0 flex-1">
+                <p className="text-base font-bold leading-tight tracking-[-0.02em] truncate">QueryClerk</p>
+                <p className="text-xs text-muted truncate mt-0.5">Internal Knowledge GPT</p>
               </div>
-              <span className="text-sm font-semibold tracking-tight">
-                QueryClerk
-              </span>
-            </div>
-            <button
-              onClick={() => setSidebarOpen(false)}
-              className={`p-1.5 rounded-lg transition-colors ${
-                darkMode
-                  ? "text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
-                  : "text-slate-500 hover:bg-slate-200"
-              }`}
-              title="Collapse sidebar"
-            >
-              <PanelLeftClose className="w-4 h-4" />
-            </button>
-          </div>
-
-          <button
-            onClick={createNewChat}
-            disabled={streaming || !selectedBotId}
-            className={`w-full flex items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-xs font-semibold transition-all shadow-sm ${
-              darkMode
-                ? "bg-zinc-800/90 hover:bg-zinc-700/90 border border-zinc-700/70 text-zinc-100 disabled:opacity-40"
-                : "bg-white hover:bg-slate-100 border border-slate-200 text-slate-800 disabled:opacity-40"
-            }`}
-          >
-            <Plus className="w-4 h-4 text-emerald-500" />
-            New conversation
-          </button>
-
-          {/* Assistant Selector */}
-          <div className="space-y-1">
-            <label className="px-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
-              Assistant
-            </label>
-            <div className="relative">
-              <Bot className="w-3.5 h-3.5 text-emerald-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <select
-                value={selectedBotId}
-                onChange={(e) => setSelectedBotId(e.target.value)}
-                disabled={botsLoading || chatbots.length === 0}
-                className={`w-full appearance-none rounded-xl border pl-8 pr-8 py-2 text-xs font-medium outline-none transition-colors ${
-                  darkMode
-                    ? "bg-[#15181e] border-zinc-800 text-zinc-200 hover:border-zinc-700 focus:border-emerald-500/60"
-                    : "bg-white border-slate-200 text-slate-800 hover:border-slate-300"
-                }`}
+              <button
+                onClick={() => setSidebar(false)}
+                className={iconButton}
+                aria-label="Close sidebar"
+                title={isDesktop ? "Close sidebar (Ctrl+B)" : "Close"}
               >
-                {chatbots.length === 0 ? (
-                  <option value="">
-                    {botsLoading
-                      ? "Loading assistants..."
-                      : "No Internal Knowledge GPT"}
-                  </option>
-                ) : (
-                  chatbots.map((b) => (
-                    <option key={b.id} value={String(b.id)}>
-                      {b.name}
-                    </option>
-                  ))
+                {isDesktop ? <PanelLeftClose className="size-4" /> : <X className="size-5" />}
+              </button>
+            </div>
+
+            <div className="px-3 pt-2 space-y-5 shrink-0">
+              <button
+                onClick={createNewChat}
+                disabled={!selectedBotId}
+                title="New conversation (Ctrl+Shift+O)"
+                aria-current={onEmptyNewChat ? "page" : undefined}
+                className={`w-full h-11 flex items-center justify-center gap-2 rounded-full bg-accent text-on-accent text-sm font-bold transition-colors hover:bg-accent-hover disabled:opacity-50 ${focusRing}`}
+              >
+                <Plus className="size-4" aria-hidden="true" />
+                New conversation
+              </button>
+
+              <div>
+                <p id="assistant-label" className={`block mb-2 ${sectionLabel}`}>
+                  Assistant
+                </p>
+                <AssistantPicker
+                  labelId="assistant-label"
+                  bots={chatbots}
+                  value={selectedBotId}
+                  onChange={setSelectedBotId}
+                  disabled={botsLoading || streaming}
+                  loading={botsLoading}
+                />
+                {botsError && (
+                  <div role="alert" className="mt-2 flex items-center justify-between gap-2 px-2 text-xs text-danger">
+                    <span>Couldn't load assistants.</span>
+                    <button
+                      type="button"
+                      onClick={() => setBotsReload((n) => n + 1)}
+                      className={`inline-flex items-center gap-1 rounded-full px-2 py-1 font-semibold underline underline-offset-2 ${focusRing}`}
+                    >
+                      <RotateCcw className="size-3" aria-hidden="true" />
+                      Retry
+                    </button>
+                  </div>
                 )}
-              </select>
-              <ChevronDown className="w-3.5 h-3.5 text-zinc-500 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              </div>
             </div>
-          </div>
-        </div>
 
-        {/* Thread History */}
-        <div className="px-3 pb-1 flex items-center justify-between">
-          <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
-            History
-          </span>
-          <span className="inline-flex items-center gap-1 text-[10px] text-emerald-500/90">
-            <Database className="w-2.5 h-2.5" />
-            Synced
-          </span>
-        </div>
+            {/* Conversation history */}
+            <h2 className={`px-5 pt-6 pb-2 shrink-0 ${sectionLabel.replace("px-2 ", "")}`}>Conversations</h2>
+            <nav aria-label="Conversation history" className="flex-1 overflow-y-auto px-3 pb-3">
+              {threadsLoading ? (
+                <div role="status" className="flex items-center gap-2 px-3 py-2 text-sm text-muted">
+                  <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                  Loading…
+                </div>
+              ) : threadsError ? (
+                <div role="alert" className="px-3 py-2 text-sm space-y-2">
+                  <p className="text-danger">Couldn't load your past conversations.</p>
+                  <button
+                    type="button"
+                    onClick={() => setThreadsReload((n) => n + 1)}
+                    className={`inline-flex items-center gap-1.5 rounded-full border border-line-strong bg-surface px-3 py-1.5 text-xs font-semibold hover:bg-surface-2 ${focusRing}`}
+                  >
+                    <RotateCcw className="size-3.5" aria-hidden="true" />
+                    Retry
+                  </button>
+                </div>
+              ) : savedSessions.length === 0 ? (
+                <p className="px-3 py-2 text-[13px] leading-relaxed text-muted">
+                  Your conversations with this assistant will appear here.
+                </p>
+              ) : (
+                <ul className="space-y-0.5">
+                  {savedSessions.map((s) => {
+                    const isActive = s.id === activeSession?.id;
+                    return (
+                      <li key={s.id}>
+                        <button
+                          type="button"
+                          onClick={() => selectSession(s.id)}
+                          aria-current={isActive ? "page" : undefined}
+                          title={s.title}
+                          className={`w-full text-left flex items-center gap-3 rounded-full px-3.5 py-2.5 pointer-coarse:py-3 text-[13.5px] transition-colors ${focusRing} ${
+                            isActive
+                              ? "bg-accent-soft text-accent-ink font-semibold"
+                              : "text-muted hover:bg-surface-2 hover:text-ink"
+                          }`}
+                        >
+                          <span className="flex-1 truncate">{s.title}</span>
+                          {typeof s.totalMessages === "number" && s.totalMessages > 0 && (
+                            <span
+                              className={`shrink-0 text-[11px] font-semibold tabular-nums ${isActive ? "opacity-60" : "text-muted"}`}
+                              aria-label={`${s.totalMessages} messages`}
+                            >
+                              {s.totalMessages}
+                            </span>
+                          )}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </nav>
 
-        <div className="flex-1 overflow-y-auto px-2.5 space-y-1 pb-3">
-          {threadsLoading ? (
-            <div className="flex items-center gap-2 px-2.5 py-3 text-xs text-zinc-400">
-              <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-500" />
-              <span>Loading history...</span>
-            </div>
-          ) : (
-            sessions.map((s) => {
-              const isActive = s.id === activeSession?.id;
-              return (
-                <button
-                  type="button"
-                  key={s.id}
-                  onClick={() => !streaming && setActiveSessionId(s.id)}
-                  className={`w-full text-left flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-xs transition-all ${
-                    isActive
-                      ? darkMode
-                        ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/25 font-medium"
-                        : "bg-emerald-50 text-emerald-800 border border-emerald-200 font-medium"
-                      : darkMode
-                      ? "text-zinc-400 hover:bg-zinc-800/60 hover:text-zinc-200 border border-transparent"
-                      : "text-slate-600 hover:bg-slate-200/60 hover:text-slate-900 border border-transparent"
-                  }`}
-                >
-                  <MessageSquare className="w-3.5 h-3.5 shrink-0 opacity-75" />
-                  <span className="flex-1 truncate">{s.title}</span>
-                </button>
-              );
-            })
-          )}
-        </div>
-
-        {/* User Footer */}
-        <div
-          className={`p-3 border-t ${
-            darkMode ? "border-zinc-800/80" : "border-slate-200"
-          }`}
-        >
-          <div
-            className={`flex items-center justify-between gap-2 rounded-2xl p-2 ${
-              darkMode ? "bg-[#15181e]" : "bg-white border border-slate-200"
-            }`}
-          >
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-7 h-7 rounded-full bg-gradient-to-br from-emerald-500 to-teal-600 text-white text-xs font-bold flex items-center justify-center shrink-0">
+            {/* Account */}
+            <div className="shrink-0 px-3 pb-3 pt-2 flex items-center gap-2.5">
+              <div
+                className="grid place-items-center size-9 shrink-0 rounded-full bg-[#fce4d8] text-[13px] font-bold text-[#b03c10]"
+                aria-hidden="true"
+              >
                 {userInitial}
               </div>
-              <div className="min-w-0">
-                <p className="text-xs font-medium truncate">{userLabel}</p>
-                <p className="text-[10px] text-zinc-500 truncate">
-                  {user.email}
-                </p>
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-bold truncate">{userLabel}</p>
+                <p className="text-xs text-muted truncate">{user.email}</p>
               </div>
-            </div>
-            <div className="flex items-center gap-0.5 shrink-0">
               <button
                 onClick={() => setDarkMode((d) => !d)}
-                className={`p-1.5 rounded-lg transition-colors ${
-                  darkMode
-                    ? "text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
-                    : "text-slate-500 hover:bg-slate-100"
-                }`}
-                title="Toggle theme"
+                className={iconButton}
+                aria-label={darkMode ? "Switch to light theme" : "Switch to dark theme"}
+                title={darkMode ? "Light theme" : "Dark theme"}
               >
-                {darkMode ? (
-                  <Sun className="w-3.5 h-3.5" />
-                ) : (
-                  <Moon className="w-3.5 h-3.5" />
-                )}
+                {darkMode ? <Sun className="size-4" /> : <Moon className="size-4" />}
               </button>
               <button
                 onClick={handleLogout}
+                className={`${iconButton} hover:text-danger`}
+                aria-label="Sign out"
                 title="Sign out"
-                className={`p-1.5 rounded-lg transition-colors ${
-                  darkMode
-                    ? "text-zinc-400 hover:text-red-400 hover:bg-zinc-800"
-                    : "text-slate-500 hover:text-red-600 hover:bg-slate-100"
-                }`}
               >
-                <LogOut className="w-3.5 h-3.5" />
+                <LogOut className="size-4" />
               </button>
             </div>
           </div>
@@ -859,254 +1081,212 @@ export default function App() {
 
       {/* Main area */}
       <main className="flex-1 flex flex-col min-w-0 relative">
-        {/* Top bar */}
-        <header
-          className={`h-14 shrink-0 flex items-center justify-between px-4 sm:px-6 border-b backdrop-blur-md z-10 ${
-            darkMode
-              ? "bg-slate-900/55 border-slate-800/70"
-              : "bg-white/60 border-slate-200/80"
-          }`}
-        >
-          <div className="flex items-center gap-3 min-w-0">
-            {!sidebarOpen && (
-              <button
-                onClick={() => setSidebarOpen(true)}
-                className={`p-2 rounded-xl transition-colors ${
-                  darkMode ? "hover:bg-zinc-800" : "hover:bg-slate-100"
-                }`}
-                title="Open sidebar"
-              >
-                <Menu className="w-4 h-4" />
-              </button>
+        <header className="h-16 sm:h-[72px] shrink-0 flex items-center gap-2.5 sm:gap-3 px-3 sm:px-6">
+          {!sidebarOpen && (
+            <button
+              onClick={() => setSidebar(true)}
+              className={roundButton}
+              aria-label="Open sidebar"
+              title="Open sidebar (Ctrl+B)"
+            >
+              <Menu className="size-[18px]" />
+            </button>
+          )}
+          <div className="min-w-0 flex-1">
+            <h1 className="text-base sm:text-lg font-bold leading-tight tracking-[-0.02em] truncate">{botName}</h1>
+            {selectedBot?.description && (
+              <p className="hidden sm:block text-[13px] leading-tight text-muted truncate mt-0.5">
+                {selectedBot.description}
+              </p>
             )}
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-7 h-7 rounded-xl bg-emerald-500/15 text-emerald-500 flex items-center justify-center shrink-0 overflow-hidden p-1">
-                <img
-                  src={`${import.meta.env.BASE_URL}favicon.svg`}
-                  alt="QueryClerk"
-                  className="w-full h-full object-contain"
-                />
-              </div>
-              <div className="min-w-0">
-                <h1 className="text-sm font-semibold truncate">{botName}</h1>
-                {selectedBot?.description && (
-                  <p className="text-[11px] text-zinc-500 truncate max-w-md hidden sm:block">
-                    {selectedBot.description}
-                  </p>
-                )}
-              </div>
-            </div>
           </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            <span className="inline-flex items-center gap-1.5 text-[11px] px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-500 border border-emerald-500/20 font-medium">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-              Internal GPT
-            </span>
-          </div>
+          {/* New conversation is one tap away when the sidebar is hidden */}
+          {(!sidebarOpen || !isDesktop) && (
+            <button
+              onClick={createNewChat}
+              disabled={!selectedBotId}
+              className={roundButton}
+              aria-label="New conversation"
+              title="New conversation (Ctrl+Shift+O)"
+            >
+              <SquarePen className="size-[18px]" />
+            </button>
+          )}
         </header>
 
-        {/* Messages or Welcome State */}
-        <div className="flex-1 overflow-y-auto">
+        {/* Messages or empty state. overflow-x is clipped: nothing in an answer may push the layout sideways */}
+        <div ref={scrollRef} onScroll={handleMessagesScroll} className="flex-1 overflow-y-auto overflow-x-hidden">
           {messagesLoading ? (
-            <div className="h-full flex flex-col items-center justify-center text-sm text-zinc-400 gap-3">
-              <Loader2 className="w-5 h-5 animate-spin text-emerald-500" />
-              <span className="text-xs">Loading conversation history...</span>
+            <div role="status" className="h-full flex items-center justify-center gap-2 text-sm text-muted">
+              <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+              Loading conversation…
+            </div>
+          ) : activeSession?.loadError ? (
+            <div role="alert" className="h-full flex flex-col items-center justify-center gap-3 px-6 text-center">
+              <p className="text-sm font-medium text-danger">Couldn't load this conversation.</p>
+              <button
+                type="button"
+                onClick={() => retryLoadMessages(activeSession.id)}
+                className={`glass inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-sm font-semibold hover:text-accent-ink ${focusRing}`}
+              >
+                <RotateCcw className="size-3.5" aria-hidden="true" />
+                Retry
+              </button>
             </div>
           ) : !activeSession || activeSession.messages.length === 0 ? (
-            <div className="relative h-full flex flex-col items-center justify-center px-4 py-10 max-w-3xl mx-auto text-center">
-              <div className="pointer-events-none absolute top-1/4 left-1/2 -translate-x-1/2 w-80 h-44 rounded-full bg-emerald-500/10 blur-[90px]" />
-
-              <div className="relative w-14 h-14 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center mb-5 shadow-xl shadow-emerald-500/25 overflow-hidden p-2.5">
-                <img
-                  src={`${import.meta.env.BASE_URL}favicon.svg`}
-                  alt="QueryClerk"
-                  className="w-full h-full object-contain"
-                />
+            noBots ? (
+              <div className="min-h-full flex flex-col items-center justify-center px-6 pb-[8vh] text-center">
+                <h2 className="text-[28px] sm:text-[36px] font-bold leading-[1.1] tracking-[-0.035em]">
+                  No assistants yet
+                </h2>
+                <p className="mt-3 text-[15px] leading-relaxed text-muted max-w-[30rem] text-pretty">
+                  Only chatbots created in Internal Knowledge GPT mode appear here.
+                  Create one in your dashboard first.
+                </p>
               </div>
+            ) : (
+              /* New chat: a centred greeting, the composer right under it (from 640px), then suggestions */
+              <div className="min-h-full flex flex-col items-center justify-center px-4 sm:px-6 py-8 pb-[10vh]">
+                <div className="w-full max-w-[48rem] text-center">
+                  <h2 className="text-[28px] sm:text-[40px] font-bold leading-[1.08] tracking-[-0.035em] text-balance">
+                    Ask {botName} anything
+                  </h2>
+                  <p className="mt-3 mx-auto text-[15px] leading-relaxed text-muted max-w-[30rem] text-pretty">
+                    Answers come from your organization's uploaded documents and knowledge base.
+                  </p>
 
-              <h2 className="text-2xl sm:text-3xl font-semibold tracking-tight mb-2.5">
-                {!botsLoading && chatbots.length === 0
-                  ? "No Internal Knowledge GPT Found"
-                  : `Ask ${botName} anything`}
-              </h2>
-              <p className="text-sm text-zinc-400 mb-9 max-w-lg leading-relaxed">
-                {!botsLoading && chatbots.length === 0
-                  ? "Only chatbots created with Internal Knowledge GPT mode appear here. Create one in your dashboard first."
-                  : "Get instant, citation-backed answers grounded strictly in your organization's uploaded documents and knowledge base."}
-              </p>
+                  {composerCentered && <div className="mt-8 text-left">{composer}</div>}
 
-              {selectedBotId && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 w-full max-w-2xl">
-                  {STARTER_CARDS.map((card) => {
-                    const Icon = card.icon;
-                    return (
-                      <button
-                        key={card.label}
-                        onClick={() => handleSend(card.prompt)}
-                        className={`group text-left rounded-2xl border p-4 transition-all ${
-                          darkMode
-                            ? "border-zinc-800/90 bg-[#16191f] hover:bg-[#1c2028] hover:border-emerald-500/40"
-                            : "border-slate-200 bg-slate-50/80 hover:bg-white hover:border-emerald-400 hover:shadow-sm"
-                        }`}
-                      >
-                        <div className="flex items-center gap-2 mb-1.5">
-                          <Icon className="w-3.5 h-3.5 text-emerald-500" />
-                          <span className="text-xs font-semibold">
-                            {card.label}
-                          </span>
-                        </div>
-                        <p className="text-xs text-zinc-400 leading-relaxed group-hover:text-zinc-300">
-                          {card.prompt}
-                        </p>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          ) : (
-            <div className="max-w-3xl mx-auto px-4 sm:px-6 py-8 space-y-7">
-              {activeSession.messages.map((msg) => (
-                <div
-                  key={msg.id}
-                  className={`animate-msg-in flex ${
-                    msg.role === "user" ? "justify-end" : "justify-start"
-                  }`}
-                >
-                  {msg.role === "user" ? (
-                    <div
-                      className={`max-w-[82%] rounded-2xl rounded-br-md px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap shadow-sm ${
-                        darkMode
-                          ? "bg-[#232730] text-zinc-100 border border-zinc-700/50"
-                          : "bg-slate-900 text-white"
-                      }`}
+                  {selectedBotId && (
+                    <ul
+                      aria-label="Try asking"
+                      className={`${composerCentered ? "mt-5" : "mt-8"} flex flex-col sm:flex-row sm:flex-wrap sm:justify-center gap-2`}
                     >
-                      {msg.content}
-                    </div>
-                  ) : (
-                    <div className="group flex items-start gap-3.5 max-w-full w-full">
-                      <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-emerald-500/20 to-teal-500/20 border border-emerald-500/30 text-emerald-500 flex items-center justify-center shrink-0 mt-0.5 overflow-hidden p-1.5">
-                        <img
-                          src={`${import.meta.env.BASE_URL}favicon.svg`}
-                          alt="QueryClerk"
-                          className="w-full h-full object-contain"
-                        />
-                      </div>
-                      <div className="flex-1 min-w-0 pt-0.5">
-                        {msg.content ? (
-                          <div
-                            className={`text-[14.5px] ${
-                              msg.isError ? "text-red-400" : ""
-                            }`}
+                      {STARTER_PROMPTS.map((prompt) => (
+                        <li key={prompt}>
+                          <button
+                            onClick={() => handleSend(prompt)}
+                            disabled={streaming}
+                            className={`glass group w-full sm:w-auto text-left inline-flex items-center gap-2 rounded-[18px] sm:rounded-full px-4 py-2.5 min-h-11 text-[13.5px] font-semibold transition-[transform,color] hover:-translate-y-px hover:text-accent-ink disabled:opacity-50 ${focusRing}`}
                           >
-                            <MarkdownRenderer content={msg.content} />
-                          </div>
-                        ) : (
-                          <div className="flex items-center gap-1.5 py-2.5 text-zinc-400 text-xs">
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-bounce [animation-delay:-0.3s]" />
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-bounce [animation-delay:-0.15s]" />
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-bounce" />
-                            <span className="ml-1.5">Searching knowledge base...</span>
-                          </div>
-                        )}
-
-                        {msg.content && !streaming && !msg.isError && (
-                          <div className="mt-2 flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                            <button
-                              onClick={() => {
-                                navigator.clipboard.writeText(msg.content);
-                                setCopiedMsgId(msg.id);
-                                setTimeout(() => setCopiedMsgId(null), 1500);
-                              }}
-                              className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-lg text-[11px] font-medium transition-colors ${
-                                darkMode
-                                  ? "text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800"
-                                  : "text-slate-500 hover:text-slate-800 hover:bg-slate-100"
-                              }`}
-                            >
-                              {copiedMsgId === msg.id ? (
-                                <>
-                                  <Check className="w-3 h-3 text-emerald-500" />
-                                  Copied
-                                </>
-                              ) : (
-                                <>
-                                  <Copy className="w-3 h-3" />
-                                  Copy response
-                                </>
-                              )}
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    </div>
+                            <span className="flex-1">{prompt}</span>
+                            <ArrowRight
+                              className="size-3.5 shrink-0 text-muted transition-transform group-hover:translate-x-0.5 group-hover:text-accent-ink"
+                              aria-hidden="true"
+                            />
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
                   )}
                 </div>
-              ))}
-              <div ref={scrollEndRef} />
+              </div>
+            )
+          ) : (
+            <div
+              role="log"
+              aria-label={`Conversation with ${botName}`}
+              className="max-w-[48rem] mx-auto px-4 sm:px-6 py-4 sm:py-8 space-y-8"
+            >
+              {activeSession.messages.map((msg, i) => {
+                const isLast = i === activeSession.messages.length - 1;
+                const isWriting = streaming && isLast && msg.role === "assistant";
+                if (msg.role === "user") {
+                  return (
+                    <div key={msg.id} className="animate-msg-in flex justify-end">
+                      <div className="max-w-[80%] rounded-[22px] bg-surface dark:bg-surface-2 px-4 sm:px-5 py-2.5 text-[15px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere] shadow-[0_1px_2px_rgba(22,22,26,0.05)]">
+                        {msg.content}
+                      </div>
+                    </div>
+                  );
+                }
+                // Answers read like a document, as in ChatGPT/Claude: no card, full column width
+                return (
+                  <article key={msg.id} className="animate-msg-in min-w-0" aria-label={`Answer from ${botName}`}>
+                    <p className="mb-2.5 flex items-center gap-2 text-[13px] font-semibold text-muted">
+                      <span
+                        className="grid place-items-center size-6 shrink-0 rounded-full bg-accent text-on-accent text-[11px] font-bold"
+                        aria-hidden="true"
+                      >
+                        {botInitial}
+                      </span>
+                      {botName}
+                      {isWriting && msg.content && <span className="font-medium text-accent-ink">· writing</span>}
+                    </p>
+
+                    {msg.isError ? (
+                      <div role="alert" className="rounded-2xl border border-danger/25 bg-danger-soft px-4 py-3">
+                        <p className="text-[15px] font-medium text-danger">{msg.content}</p>
+                        {msg.errorDetail && msg.errorDetail !== msg.content && (
+                          <p className="mt-1.5 font-mono text-xs text-muted [overflow-wrap:anywhere]">{msg.errorDetail}</p>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleRetry(msg.id)}
+                          disabled={streaming}
+                          className={`mt-3 inline-flex items-center gap-1.5 rounded-full bg-surface px-3.5 py-1.5 pointer-coarse:py-2.5 text-sm font-semibold shadow-sm hover:text-accent-ink disabled:opacity-50 ${focusRing}`}
+                        >
+                          <RotateCcw className="size-3.5" aria-hidden="true" />
+                          Retry
+                        </button>
+                      </div>
+                    ) : msg.content ? (
+                      <MarkdownRenderer content={msg.content} />
+                    ) : (
+                      <p role="status" className="flex items-center gap-2 text-[15px] text-muted">
+                        Searching documents
+                        <span className="writing-caret" aria-hidden="true" />
+                      </p>
+                    )}
+
+                    {msg.content && !msg.isError && !isWriting && (
+                      <div className="mt-2 -ml-2 flex items-center">
+                        <button
+                          onClick={() => {
+                            navigator.clipboard.writeText(msg.content);
+                            setCopiedMsgId(msg.id);
+                            setTimeout(() => setCopiedMsgId(null), 1500);
+                          }}
+                          className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 pointer-coarse:px-3 pointer-coarse:py-3 text-xs font-semibold text-muted transition-colors hover:bg-surface hover:text-ink ${focusRing}`}
+                        >
+                          {copiedMsgId === msg.id ? (
+                            <>
+                              <Check className="size-3.5 text-accent-ink" aria-hidden="true" />
+                              Copied
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="size-3.5" aria-hidden="true" />
+                              Copy
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    )}
+                  </article>
+                );
+              })}
             </div>
           )}
         </div>
 
-        {/* Floating Composer */}
-        <div className="px-4 sm:px-6 pb-5 pt-2 max-w-3xl w-full mx-auto">
-          <div
-            className={`rounded-3xl border px-4 py-2.5 flex items-end gap-2.5 transition-all shadow-lg ${
-              darkMode
-                ? "bg-[#1a1d24] border-zinc-700/70 focus-within:border-emerald-500/60 focus-within:ring-2 focus-within:ring-emerald-500/15 shadow-black/30"
-                : "bg-white border-slate-300 focus-within:border-emerald-500 focus-within:ring-2 focus-within:ring-emerald-500/15 shadow-slate-200/70"
-            }`}
+        {showJumpToLatest && (
+          <button
+            type="button"
+            onClick={jumpToLatest}
+            className={`glass absolute left-1/2 -translate-x-1/2 bottom-28 z-10 inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold text-ink hover:text-accent-ink ${focusRing}`}
           >
-            <textarea
-              ref={textareaRef}
-              rows={1}
-              value={input}
-              onChange={(e) => {
-                setInput(e.target.value);
-                e.target.style.height = "auto";
-                e.target.style.height = `${Math.min(
-                  e.target.scrollHeight,
-                  180
-                )}px`;
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey) {
-                  e.preventDefault();
-                  handleSend();
-                }
-              }}
-              placeholder={
-                selectedBotId ? `Message ${botName}...` : "Select an assistant..."
-              }
-              disabled={!selectedBotId}
-              className="flex-1 bg-transparent resize-none outline-none text-sm py-2 max-h-[180px] placeholder:text-zinc-500"
-            />
-            {streaming ? (
-              <button
-                onClick={handleStop}
-                className="w-9 h-9 rounded-full bg-red-500 hover:bg-red-600 text-white flex items-center justify-center shrink-0 transition-colors shadow-sm"
-                title="Stop generating"
-              >
-                <Square className="w-3.5 h-3.5 fill-current" />
-              </button>
-            ) : (
-              <button
-                onClick={() => handleSend()}
-                disabled={!input.trim() || !selectedBotId}
-                className="w-9 h-9 rounded-full bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 disabled:opacity-35 text-white flex items-center justify-center shrink-0 transition-all shadow-md shadow-emerald-600/25"
-                title="Send message"
-              >
-                <ArrowUp className="w-4 h-4" />
-              </button>
-            )}
+            <ArrowDown className="size-3.5" aria-hidden="true" />
+            Jump to latest
+          </button>
+        )}
+
+        {/* Composer at the bottom once the chat has started (and always on phones) */}
+        {!composerCentered && (
+          <div className="shrink-0 px-3 sm:px-6 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:pb-5">
+            <div className="max-w-[48rem] mx-auto">{composer}</div>
           </div>
-          <p className="text-[11px] text-center text-zinc-500 mt-2">
-            Press <kbd className="font-mono">Enter</kbd> to send ·{" "}
-            <kbd className="font-mono">Shift + Enter</kbd> for a new line ·
-            Synced with PostgreSQL
-          </p>
-        </div>
+        )}
       </main>
     </div>
   );
