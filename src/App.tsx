@@ -21,9 +21,13 @@ import {
 } from "lucide-react";
 import MarkdownRenderer from "./components/MarkdownRenderer";
 import AssistantPicker from "./components/AssistantPicker";
+import CompanyPicker from "./components/CompanyPicker";
+import CompanySwitcher, { openCompanyFresh } from "./components/CompanySwitcher";
+import { SESSION_ENDED_EVENT } from "./lib/session";
 import {
   type AuthUser,
   type ChatbotSummary,
+  type CompanyChoice,
   fetchBotThreads,
   fetchChatbots,
   fetchCurrentUser,
@@ -157,6 +161,8 @@ export default function App() {
   const [showPassword, setShowPassword] = useState(false);
   const [loginError, setLoginError] = useState("");
   const [loggingIn, setLoggingIn] = useState(false);
+  /** Set after the password was accepted when the user has several companies: pick one before entering */
+  const [companyChoice, setCompanyChoice] = useState<CompanyChoice[] | null>(null);
 
   // Chatbot selection state (Internal Knowledge GPT bots only)
   const [chatbots, setChatbots] = useState<ChatbotSummary[]>([]);
@@ -247,6 +253,26 @@ export default function App() {
       cancelled = true;
     };
   }, []);
+
+  // The session ended (signed out elsewhere, access removed): back to the sign-in page
+  useEffect(() => {
+    const onEnded = () => setUser(null);
+    window.addEventListener(SESSION_ENDED_EVENT, onEnded);
+    return () => window.removeEventListener(SESSION_ENDED_EVENT, onEnded);
+  }, []);
+
+  // The portal and other tabs share this session. If the company was switched there, load that one here too
+  const companyId = user?.company_id;
+  useEffect(() => {
+    if (!companyId) return;
+    const onVisible = async () => {
+      if (document.visibilityState !== "visible") return;
+      const me = await fetchCurrentUser().catch(() => null);
+      if (me?.company_id && me.company_id !== companyId) openCompanyFresh();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [companyId]);
 
   // Load Internal Knowledge GPT chatbots after login
   useEffect(() => {
@@ -449,14 +475,25 @@ export default function App() {
     setLoginError("");
     setLoggingIn(true);
     try {
-      const loggedInUser = await loginWithPassword(loginEmail, loginPassword);
-      setUser(loggedInUser);
+      const result = await loginWithPassword(loginEmail, loginPassword);
       setLoginPassword("");
+      if (!result.user || result.companies.length > 1) setCompanyChoice(result.companies);
+      else setUser(result.user);
     } catch (err: unknown) {
       setLoginError(friendlyLoginError(err instanceof Error ? err.message : ""));
     } finally {
       setLoggingIn(false);
     }
+  };
+
+  const handleCompanyChosen = (chosen: AuthUser) => {
+    setCompanyChoice(null);
+    setUser(chosen);
+  };
+
+  const handleBackToSignIn = () => {
+    void logoutSession().catch(() => undefined); // the sign-in already opened a session on the server
+    setCompanyChoice(null);
   };
 
   const handleLogout = async () => {
@@ -737,6 +774,41 @@ export default function App() {
     );
   }
 
+  // Several companies: choose one before the app opens
+  if (!user && companyChoice) {
+    return (
+      <div className="stone-bg min-h-dvh text-ink flex flex-col">
+        <div className="flex justify-end p-4">{themeButton}</div>
+        <main className="flex-1 flex items-center justify-center px-4 pb-16">
+          <div className="glass w-full max-w-[28rem] rounded-[24px] px-6 py-8 sm:px-9 sm:py-10">
+            <div className="flex items-center justify-center gap-2.5">
+              <img src={logoSrc} alt="" className="size-11 rounded-[12px]" />
+              <span className="text-[22px] font-bold tracking-[-0.03em]">QueryClerk</span>
+            </div>
+            <h1 className="mt-6 text-center text-[26px] sm:text-[30px] font-bold leading-tight tracking-[-0.035em]">
+              Choose a company
+            </h1>
+            <p className="mt-2 mb-7 text-center text-sm text-muted text-balance">
+              You belong to more than one company. Which one do you want to open?
+            </p>
+            <CompanyPicker
+              companies={companyChoice}
+              email={loginEmail.trim().toLowerCase()}
+              onSwitched={handleCompanyChosen}
+            />
+            <button
+              type="button"
+              onClick={handleBackToSignIn}
+              className={`mx-auto mt-6 block rounded text-sm font-semibold text-muted hover:text-ink ${focusRing}`}
+            >
+              Back to sign in
+            </button>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
   // Sign-in: one frosted card on stone, as the portal's sign-in page
   if (!user) {
     return (
@@ -949,6 +1021,7 @@ export default function App() {
             </div>
 
             <div className="px-3 pt-2 space-y-5 shrink-0">
+              <CompanySwitcher user={user} disabled={streaming} />
               <button
                 onClick={createNewChat}
                 disabled={!selectedBotId}
